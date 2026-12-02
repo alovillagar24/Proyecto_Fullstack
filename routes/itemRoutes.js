@@ -1,66 +1,113 @@
 const router = require('express').Router();
+const mongoose = require('mongoose');
 const Item = require('../models/Item');
 const auth = require('../middleware/auth');
+const authorizeRole = require('../middleware/authorizeRole');
 
-// READ (Protegido: solo devuelve los elementos creados por el usuario autenticado)
-router.get('/', auth, async (req, res) => {
+function isValidObjectId(id) {
+  return mongoose.Types.ObjectId.isValid(id);
+}
+
+// GET /api/items (user ve los propios, admin ve todos)
+router.get('/', auth, authorizeRole('user', 'admin'), async (req, res) => {
   try {
-    const items = await Item.find({ userId: req.user._id });
-    res.json(items);
+    const filter = req.user.role === 'admin' ? {} : { userId: req.user._id };
+    const items = await Item.find(filter).sort({ createdAt: -1 });
+    return res.json(items);
   } catch (err) {
-    res.status(500).json({ error: 'Error al obtener los elementos' });
+    return res.status(500).json({ error: 'Error al obtener los elementos' });
   }
 });
 
-// CREATE (Protegido: asocia automáticamente el elemento al ID del usuario del token)
-router.post('/', auth, async (req, res) => {
+// POST /api/items
+router.post('/', auth, authorizeRole('user', 'admin'), async (req, res) => {
   try {
+    const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
+    const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
+    const dueDate = req.body.dueDate ? new Date(req.body.dueDate) : null;
+
+    if (!title) {
+      return res.status(400).json({ error: 'El título del elemento es obligatorio.' });
+    }
+
     const newItem = new Item({
-      title: req.body.title,
-      description: req.body.description,
-      userId: req.user._id // Extraído de forma segura del token JWT decodificado
+      title,
+      description,
+      dueDate: dueDate && !isNaN(dueDate.getTime()) ? dueDate : null,
+      userId: req.user._id
     });
+
     const savedItem = await newItem.save();
-    res.status(201).json(savedItem);
+    return res.status(201).json(savedItem);
   } catch (err) {
-    res.status(400).json({ error: 'Error al crear el elemento' });
+    return res.status(400).json({ error: 'Error al crear el elemento' });
   }
 });
 
-// UPDATE (Protegido: actualiza solo si el elemento pertenece al usuario autenticado)
-router.put('/:id', auth, async (req, res) => {
+// PUT /api/items/:id
+router.put('/:id', auth, authorizeRole('user', 'admin'), async (req, res) => {
   try {
-    const updatedItem = await Item.findOneAndUpdate(
-      { _id: req.params.id, userId: req.user._id },
-      { title: req.body.title, description: req.body.description },
-      { new: true }
-    );
-    
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Identificador de elemento inválido.' });
+    }
+
+    const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
+    const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
+
+    if (!title) {
+      return res.status(400).json({ error: 'El título del elemento es obligatorio.' });
+    }
+
+    const updateData = { title, description };
+    if (req.body.dueDate) {
+      const d = new Date(req.body.dueDate);
+      if (!isNaN(d.getTime())) updateData.dueDate = d;
+    }
+    if (req.body.calendarEventId !== undefined) {
+      updateData.calendarEventId = req.body.calendarEventId;
+    }
+
+    const query =
+      req.user.role === 'admin'
+        ? { _id: req.params.id }
+        : { _id: req.params.id, userId: req.user._id };
+
+    const updatedItem = await Item.findOneAndUpdate(query, updateData, {
+      new: true,
+      runValidators: true
+    });
+
     if (!updatedItem) {
       return res.status(404).json({ error: 'Elemento no encontrado o no autorizado' });
     }
-    
-    res.json(updatedItem);
+
+    return res.json(updatedItem);
   } catch (err) {
-    res.status(400).json({ error: 'Error al actualizar el elemento' });
+    return res.status(400).json({ error: 'Error al actualizar el elemento' });
   }
 });
 
-// DELETE (Protegido: elimina solo si el elemento pertenece al usuario autenticado)
-router.delete('/:id', auth, async (req, res) => {
+// DELETE /api/items/:id
+router.delete('/:id', auth, authorizeRole('user', 'admin'), async (req, res) => {
   try {
-    const deletedItem = await Item.findOneAndDelete({ 
-      _id: req.params.id, 
-      userId: req.user._id 
-    });
-    
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Identificador de elemento inválido.' });
+    }
+
+    const query =
+      req.user.role === 'admin'
+        ? { _id: req.params.id }
+        : { _id: req.params.id, userId: req.user._id };
+
+    const deletedItem = await Item.findOneAndDelete(query);
+
     if (!deletedItem) {
       return res.status(404).json({ error: 'Elemento no encontrado o no autorizado' });
     }
-    
-    res.json({ message: 'Elemento eliminado correctamente' });
+
+    return res.json({ message: 'Elemento eliminado correctamente' });
   } catch (err) {
-    res.status(400).json({ error: 'Error al eliminar el elemento' });
+    return res.status(400).json({ error: 'Error al eliminar el elemento' });
   }
 });
 

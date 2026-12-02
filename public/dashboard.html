@@ -1,169 +1,352 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Panel Principal - Gestión</title>
-    <link rel="stylesheet" href="style.css">
-    <style>
-        .container { max-width: 800px; margin: 0 auto; padding: 2rem; }
-        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; }
-        ul { list-style: none; padding: 0; }
-        ul li { 
-            background: #fff; 
-            padding: 1rem; 
-            margin-bottom: 0.75rem; 
-            border-radius: 6px; 
-            box-shadow: 0 2px 4px rgba(0,0,0,0.05); 
-            display: flex; 
-            justify-content: space-between; 
-            align-items: center; 
-        }
-        .card { 
-            background: white; 
-            padding: 2rem; 
-            border-radius: 8px; 
-            box-shadow: 0 4px 12px rgba(0,0,0,0.1); 
-            margin-bottom: 1.5rem; 
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Panel de Tareas y Agenda</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>Gestión de Elementos</h1>
-            <button class="btn-danger" onclick="logout()">Cerrar Sesión</button>
-        </header>
+  <div class="container">
+    <header style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.5rem;flex-wrap:wrap;gap:0.75rem;">
+      <div>
+        <h1 style="margin:0;">Gestión de Tareas</h1>
+        <small id="session-info" style="color:var(--secondary);"></small>
+      </div>
+      <div style="display:flex;gap:0.5rem;">
+        <button type="button" class="btn-danger" onclick="logout()">Cerrar Sesión</button>
+      </div>
+    </header>
 
-        <div class="card">
-            <h3>Agregar Nuevo Elemento</h3>
-            <form id="item-form">
-                <div style="margin-bottom: 1rem;">
-                    <input type="text" id="title" placeholder="Título" required style="width: 100%; padding: 0.5rem; box-sizing: border-box;">
-                </div>
-                <div style="margin-bottom: 1rem;">
-                    <textarea id="description" placeholder="Descripción" rows="3" style="width: 100%; padding: 0.5rem; box-sizing: border-box;"></textarea>
-                </div>
-                <button type="submit" class="btn-primary">Guardar Elemento</button>
-            </form>
+    <!-- Sección de Google Calendar API -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem;">
+        <h3 style="margin:0;">Agenda del Día (Google Calendar API)</h3>
+        <div style="display:flex;gap:0.5rem;">
+          <input type="date" id="calendar-filter-date" style="max-width:170px;">
+          <button type="button" class="btn-primary" style="width:auto;padding:0.45rem 0.85rem;" onclick="loadCalendarEvents()">
+            Consultar
+          </button>
         </div>
-
-        <div class="card">
-            <h3>Lista de Elementos</h3>
-            <ul id="items-list">
-                <!-- Se llena dinámicamente -->
-            </ul>
-        </div>
+      </div>
+      <p id="calendar-status" style="margin:0 0 0.5rem 0;color:var(--secondary);font-size:0.9rem;">
+        Cargando eventos desde Google Calendar...
+      </p>
+      <ul id="calendar-events-list"></ul>
     </div>
 
-    <script>
-        // Verificación inicial de autenticación
-        const token = localStorage.getItem('token');
-        if (!token) {
-            window.location.href = 'login.html';
-        }
+    <!-- Modal contextual para agendar una tarea -->
+    <div id="schedule-modal" class="card" style="display:none;border:2px solid var(--primary);background:#fafafa;">
+      <h3 style="margin-top:0;">Agendar Tarea en Google Calendar</h3>
+      <p id="schedule-task-title" style="font-weight:600;margin-bottom:0.75rem;color:var(--primary);"></p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-bottom:1rem;">
+        <div>
+          <label for="schedule-datetime" style="font-size:0.85rem;font-weight:600;display:block;margin-bottom:0.25rem;">Fecha y Hora:</label>
+          <input type="datetime-local" id="schedule-datetime" required>
+        </div>
+        <div>
+          <label for="schedule-duration" style="font-size:0.85rem;font-weight:600;display:block;margin-bottom:0.25rem;">Duración (minutos):</label>
+          <input type="number" id="schedule-duration" value="60" min="15" step="15">
+        </div>
+      </div>
+      <div style="display:flex;gap:0.5rem;">
+        <button type="button" class="btn-primary" style="width:auto;" onclick="confirmScheduleTask()">Agendar Evento</button>
+        <button type="button" class="btn-secondary" onclick="closeScheduleModal()">Cancelar</button>
+      </div>
+    </div>
 
-        function logout() {
-            localStorage.removeItem('token');
-            window.location.href = 'login.html';
-        }
+    <!-- Formulario para crear / editar tarea -->
+    <div class="card">
+      <h3 id="form-heading" style="margin-top:0;">Crear Nueva Tarea</h3>
+      <form id="item-form">
+        <div style="margin-bottom:1rem;">
+          <input type="text" id="title" placeholder="Título de la tarea" required>
+        </div>
+        <div style="margin-bottom:1rem;">
+          <textarea id="description" placeholder="Descripción complementaria" rows="3"></textarea>
+        </div>
+        <div style="display:flex;gap:0.5rem;">
+          <button type="submit" id="submit-btn" class="btn-primary">Guardar Tarea</button>
+          <button type="button" id="cancel-edit-btn" class="btn-secondary" style="display:none;" onclick="cancelEdit()">Cancelar</button>
+        </div>
+      </form>
+    </div>
 
-        // Función para obtener y listar los elementos del usuario autenticado
-        const fetchItems = async () => {
-            try {
-                // Ruta relativa para producción y desarrollo
-                const res = await fetch('/api/items', {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-                
-                if (res.status === 401 || res.status === 403) {
-                    logout(); // Token expirado o inválido
-                    return;
-                }
+    <!-- Lista de tareas con buscador -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1rem;flex-wrap:wrap;">
+        <h3 style="margin:0;">Mis Tareas</h3>
+        <input type="search" id="search-input" placeholder="Filtrar tareas..." style="max-width:260px;">
+      </div>
+      <ul id="items-list"></ul>
+    </div>
+  </div>
 
-                if (!res.ok) {
-                    console.error('Error al obtener los elementos del servidor');
-                    return;
-                }
+  <script>
+    const token = localStorage.getItem('token');
+    if (!token) {
+      window.location.href = 'login.html';
+    }
 
-                const items = await res.json();
-                const listEl = document.getElementById('items-list');
-                listEl.innerHTML = '';
-                
-                if (!items || items.length === 0) {
-                    listEl.innerHTML = '<p style="color: #6b7280; text-align: center; padding: 1rem;">No tienes elementos guardados aún.</p>';
-                    return;
-                }
+    const role = localStorage.getItem('role') || 'user';
+    const username = localStorage.getItem('username') || 'usuario';
+    document.getElementById('session-info').textContent = `Sesión: ${username} | Rol: ${role}`;
 
-                items.forEach(item => {
-                    const li = document.createElement('li');
-                    li.innerHTML = `
-                        <div>
-                            <strong>${item.title}</strong>
-                            <p style="margin: 0.2rem 0 0 0; color: #6b7280; font-size: 0.9rem;">${item.description || ''}</p>
-                        </div>
-                        <button class="btn-danger" onclick="deleteItem('${item._id}')" style="padding: 0.4rem 0.8rem; font-size: 0.85rem;">Eliminar</button>
-                    `;
-                    listEl.appendChild(li);
-                });
-            } catch (err) {
-                console.error('Error de red al cargar elementos', err);
-            }
-        };
+    let cachedItems = [];
+    let editingId = null;
+    let taskToSchedule = null;
 
-        // Evento para crear un nuevo elemento asociado al usuario
-        document.getElementById('item-form').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const title = document.getElementById('title').value;
-            const description = document.getElementById('description').value;
+    // Inicializar fecha de hoy en el filtro de calendario
+    const todayStr = new Date().toISOString().slice(0, 10);
+    document.getElementById('calendar-filter-date').value = todayStr;
 
-            try {
-                // Ruta relativa para producción y desarrollo
-                const res = await fetch('/api/items', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${token}`
-                    },
-                    body: JSON.stringify({ title, description })
-                });
+    async function logout() {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST' });
+      } catch (_) {}
+      localStorage.removeItem('token');
+      localStorage.removeItem('role');
+      localStorage.removeItem('username');
+      window.location.href = 'login.html';
+    }
 
-                if (res.ok) {
-                    document.getElementById('title').value = '';
-                    document.getElementById('description').value = '';
-                    fetchItems();
-                } else {
-                    const data = await res.json();
-                    alert(data.error || data.message || 'No autorizado o error al crear el elemento');
-                }
-            } catch (err) {
-                alert('No se pudo conectar con el servidor.');
-            }
+    function cancelEdit() {
+      editingId = null;
+      document.getElementById('item-form').reset();
+      document.getElementById('form-heading').textContent = 'Crear Nueva Tarea';
+      document.getElementById('submit-btn').textContent = 'Guardar Tarea';
+      document.getElementById('cancel-edit-btn').style.display = 'none';
+    }
+
+    function startEdit(id) {
+      const item = cachedItems.find((i) => i._id === id);
+      if (!item) return;
+      editingId = id;
+      document.getElementById('title').value = item.title;
+      document.getElementById('description').value = item.description || '';
+      document.getElementById('form-heading').textContent = 'Editar Tarea';
+      document.getElementById('submit-btn').textContent = 'Actualizar Tarea';
+      document.getElementById('cancel-edit-btn').style.display = 'inline-block';
+      window.scrollTo({ top: 300, behavior: 'smooth' });
+    }
+
+    function openScheduleModal(id) {
+      const item = cachedItems.find((i) => i._id === id);
+      if (!item) return;
+
+      taskToSchedule = item;
+      document.getElementById('schedule-task-title').textContent = `Tarea: "${item.title}"`;
+
+      const now = new Date();
+      now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+      document.getElementById('schedule-datetime').value = now.toISOString().slice(0, 16);
+
+      const modal = document.getElementById('schedule-modal');
+      modal.style.display = 'block';
+      modal.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function closeScheduleModal() {
+      taskToSchedule = null;
+      document.getElementById('schedule-modal').style.display = 'none';
+    }
+
+    async function confirmScheduleTask() {
+      if (!taskToSchedule) return;
+
+      const scheduledDate = document.getElementById('schedule-datetime').value;
+      const durationMinutes = document.getElementById('schedule-duration').value || 60;
+
+      if (!scheduledDate) {
+        alert('Por favor selecciona una fecha y hora.');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/external/calendar/schedule', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            itemId: taskToSchedule._id,
+            title: taskToSchedule.title,
+            description: taskToSchedule.description,
+            scheduledDate,
+            durationMinutes
+          })
         });
 
-        // Función para eliminar un elemento propio
-        async function deleteItem(id) {
-            if (!confirm('¿Estás seguro de eliminar este elemento?')) return;
-            
-            try {
-                // Ruta relativa para producción y desarrollo
-                const res = await fetch(`/api/items/${id}`, {
-                    method: 'DELETE',
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-                
-                if (res.ok) {
-                    fetchItems();
-                } else {
-                    alert('Error al eliminar el elemento o no autorizado');
-                }
-            } catch (err) {
-                alert('No se pudo conectar con el servidor.');
-            }
+        const data = await res.json();
+        if (res.ok) {
+          alert(`¡Tarea agendada exitosamente en Google Calendar!\n${data.summary}`);
+          closeScheduleModal();
+          fetchItems();
+          loadCalendarEvents();
+        } else {
+          alert(data.error || 'No fue posible agendar la tarea.');
+        }
+      } catch (err) {
+        alert('Error de conexión al agendar con el servidor.');
+      }
+    }
+
+    function renderItems(items) {
+      const listEl = document.getElementById('items-list');
+      listEl.innerHTML = '';
+
+      if (!items || items.length === 0) {
+        listEl.innerHTML = '<p style="color:#6b7280;text-align:center;padding:1rem;">No hay tareas disponibles.</p>';
+        return;
+      }
+
+      items.forEach((item) => {
+        const li = document.createElement('li');
+        const dueInfo = item.dueDate
+          ? `<span style="display:inline-block;margin-top:0.3rem;font-size:0.8rem;background:#e0e7ff;color:#3730a3;padding:0.15rem 0.5rem;border-radius:4px;">Agendada: ${new Date(item.dueDate).toLocaleString()}</span>`
+          : '';
+
+        li.innerHTML = `
+          <div>
+            <strong>${item.title}</strong>
+            <p style="margin:0.2rem 0 0 0;color:#6b7280;font-size:0.9rem;">${item.description || ''}</p>
+            ${dueInfo}
+          </div>
+          <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+            <button type="button" class="btn-primary" style="width:auto;padding:0.4rem 0.75rem;background-color:#10b981;" onclick="openScheduleModal('${item._id}')">Agendar</button>
+            <button type="button" class="btn-primary" style="width:auto;padding:0.4rem 0.75rem;" onclick="startEdit('${item._id}')">Editar</button>
+            <button type="button" class="btn-danger" onclick="deleteItem('${item._id}')">Eliminar</button>
+          </div>
+        `;
+        listEl.appendChild(li);
+      });
+    }
+
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      const q = e.target.value.toLowerCase().trim();
+      const filtered = cachedItems.filter(
+        (i) =>
+          (i.title && i.title.toLowerCase().includes(q)) ||
+          (i.description && i.description.toLowerCase().includes(q))
+      );
+      renderItems(filtered);
+    });
+
+    async function fetchItems() {
+      try {
+        const res = await fetch('/api/items', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+
+        if (res.status === 401 || res.status === 403) {
+          logout();
+          return;
+        }
+        if (!res.ok) return;
+
+        cachedItems = await res.json();
+        renderItems(cachedItems);
+      } catch (err) {
+        console.error('Error al cargar tareas', err);
+      }
+    }
+
+    document.getElementById('item-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = document.getElementById('title').value.trim();
+      const description = document.getElementById('description').value.trim();
+      const url = editingId ? `/api/items/${editingId}` : '/api/items';
+      const method = editingId ? 'PUT' : 'POST';
+
+      try {
+        const res = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ title, description })
+        });
+
+        if (res.ok) {
+          cancelEdit();
+          fetchItems();
+        } else {
+          const data = await res.json();
+          alert(data.error || 'Error al guardar la tarea');
+        }
+      } catch (err) {
+        alert('No se pudo conectar con el servidor.');
+      }
+    });
+
+    async function deleteItem(id) {
+      if (!confirm('¿Estás seguro de eliminar esta tarea?')) return;
+
+      try {
+        const res = await fetch(`/api/items/${id}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+
+        if (res.ok) {
+          fetchItems();
+        } else {
+          const data = await res.json();
+          alert(data.error || 'Error al eliminar la tarea');
+        }
+      } catch (err) {
+        alert('No se pudo conectar con el servidor.');
+      }
+    }
+
+    async function loadCalendarEvents() {
+      const statusEl = document.getElementById('calendar-status');
+      const listEl = document.getElementById('calendar-events-list');
+      const selectedDate = document.getElementById('calendar-filter-date').value || todayStr;
+
+      statusEl.textContent = `Consultando Google Calendar para el ${selectedDate}...`;
+      listEl.innerHTML = '';
+
+      try {
+        const res = await fetch(`/api/external/calendar/events?date=${encodeURIComponent(selectedDate)}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          statusEl.textContent = data.error || 'No fue posible obtener los eventos.';
+          return;
         }
 
-        // Cargar los elementos al iniciar la página
-        fetchItems();
-    </script>
+        if (!data.events || data.events.length === 0) {
+          statusEl.textContent = `No hay eventos programados en el calendario para el ${selectedDate}.`;
+          return;
+        }
+
+        statusEl.textContent = `Eventos programados para ${selectedDate} (${data.count}):`;
+        data.events.forEach((evt) => {
+          const li = document.createElement('li');
+          const timeLabel = evt.start
+            ? new Date(evt.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : '';
+          li.innerHTML = `
+            <div>
+              <strong>${timeLabel ? `${timeLabel} - ` : ''}${evt.summary}</strong>
+            </div>
+            ${evt.htmlLink ? `<a href="${evt.htmlLink}" target="_blank" style="color:var(--primary);font-weight:600;font-size:0.85rem;text-decoration:none;">Abrir en Calendar</a>` : ''}
+          `;
+          listEl.appendChild(li);
+        });
+      } catch (err) {
+        statusEl.textContent = 'Error de conexión al cargar la agenda de Google Calendar.';
+      }
+    }
+
+    fetchItems();
+    loadCalendarEvents();
+  </script>
 </body>
 </html>

@@ -8,29 +8,40 @@ const app = express();
 // Middlewares globales
 app.use(express.json());
 app.use(cors());
-app.use(express.static('public')); // Sirve automáticamente los archivos estáticos del frontend
+app.use(express.static('public'));
 
-// NUEVA RUTA: Redirige la raíz al login automáticamente
+// Redirección de la raíz al login
 app.get('/', (req, res) => {
-    res.redirect('/login.html');
+  res.redirect('/login.html');
 });
 
-// Conexión a MongoDB
-mongoose.connect(process.env.MONGODB_URI)
-  .then(() => console.log('✅ Conectado exitosamente a MongoDB'))
-  .catch(err => console.error('❌ Error de conexión a MongoDB:', err));
+// Conexión a MongoDB Atlas
+if (process.env.MONGODB_URI) {
+  mongoose
+    .connect(process.env.MONGODB_URI)
+    .then(() => console.log('Conectado exitosamente a MongoDB Atlas'))
+    .catch((err) => console.error('Error de conexión a MongoDB:', err));
+}
 
-// Rutas de la API
+// Montaje de rutas
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/items', require('./routes/itemRoutes'));
+app.use('/api/external', require('./routes/externalRoutes'));
 
-// Middleware personalizado para manejo de errores global
+// Manejo centralizado de excepciones
 app.use((err, req, res, next) => {
   console.error(err.stack);
-  res.status(500).json({ error: 'Ocurrió un error interno en el servidor.' });
+  const status = err.status || 500;
+  res.status(status).json({
+    error: status === 500 ? 'Ocurrió un error interno en el servidor.' : err.message
+  });
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`Servidor corriendo en el puerto ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Servidor corriendo en el puerto ${PORT}`);
+  });
+}
+
+module.exports = app;
